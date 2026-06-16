@@ -1,218 +1,442 @@
 from tkinter import *
-import random
-from AI import *
-#ЦВЕТА
-BG_COLOR = "#0B1F3A"
-GRID_COLOR = "#1E90FF"
-TEXT_COLOR = "#E6F0FF"
-SHIP_COLOR = "#4CAF50"
-HIT_COLOR = "#FF4C4C"
-MISS_COLOR = "#CCCCCC"
-PANEL_COLOR = "#142A4A"
-BUTTON_COLOR = "#1E90FF"
-BUTTON_ACTIVE = "#63B8FF"
+from tkinter import messagebox
+import Logika_Game as gl
+import AI as ai
+CELL = 40
+SIZE = 10
+FIELD_WIDTH = CELL * SIZE
+OFFSET = FIELD_WIDTH + 80
 
-#НАСТРОЙКИ
-size_canvas_x = 800
-size_canvas_y = 800
-s_x = s_y = 10
-step_x = size_canvas_x // s_x
-step_y = size_canvas_y // s_y
-menu_x = 250
+BG = "#101820"
+TEXT = "white"
 
-enemy_ships = [[0 for _ in range(s_x)] for _ in range(s_y)]
-user_nickname = ""
+root = None
+canvas = None
 
-shots = [[0 for _ in range(s_x)] for _ in range(s_y)]
-hits = 0
-total_ship_cells = 0
-game_over = False
-
-#ОКНО
-root = Tk()
-root.title("Морской Бой")
-root.resizable(0, 0)
-
-canvas = Canvas(root,
-                width=size_canvas_x + menu_x,
-                height=size_canvas_y,
-                bg=BG_COLOR,
-                highlightthickness=0)
-canvas.pack()
+game_state = {
+    "mode": "ai",
+    "ai_level": "hard",
+    "current_player": 1,
+    "game_over": False,
+    "nick1": "Игрок 1",
+    "nick2": "Игрок 2",
+    "switch_pending": False
+}
 
 
-#ОКНО ВВОДА
-def show_nickname_dialog():
-    global user_nickname
+def launch():
+    global root
+    root = Tk()
+    root.withdraw()  # Скрываем главное окно
+    show_start()
+    root.mainloop()
 
-    dialog = Toplevel(root)
-    dialog.overrideredirect(True)
-    dialog.configure(bg=BG_COLOR)
-    dialog.lift()
-    dialog.attributes("-topmost", True)
-    dialog.grab_set()
 
-    width, height = 400, 220
-    x = (dialog.winfo_screenwidth() - width) // 2
-    y = (dialog.winfo_screenheight() - height) // 2
-    dialog.geometry(f"{width}x{height}+{x}+{y}")
+def show_start():
+    # Создаём окно меню как главное
+    menu_window = Toplevel(root)
+    menu_window.title("Морской бой - Меню")
+    menu_window.geometry("400x550")
+    menu_window.configure(bg=BG)
+    menu_window.resizable(False, False)
 
-    frame = Frame(dialog, bg=PANEL_COLOR)
-    frame.place(relwidth=1, relheight=1)
+    # При закрытии окна меню - выходим из игры
+    menu_window.protocol("WM_DELETE_WINDOW", root.quit)
 
-    Label(frame, text="⚓ МОРСКОЙ БОЙ",
-          font=("Segoe UI", 16, "bold"),
-          fg=TEXT_COLOR, bg=PANEL_COLOR).pack(pady=10)
+    # Заголовок
+    Label(menu_window, text="МОРСКОЙ БОЙ",
+          font=("Arial", 20, "bold"),
+          fg=TEXT, bg=BG).pack(pady=20)
 
-    entry_frame = Frame(frame, bg=BUTTON_COLOR, padx=2, pady=2)
-    entry_frame.pack(pady=10)
+    # Имя игрока 1
+    Label(menu_window, text="Имя Игрока 1:", fg=TEXT, bg=BG, font=("Arial", 12)).pack()
+    e1 = Entry(menu_window, font=("Arial", 12), justify=CENTER)
+    e1.insert(0, "Игрок 1")
+    e1.pack(pady=5)
 
-    entry = Entry(entry_frame,
-                  font=("Segoe UI", 12),
-                  bd=0,
-                  justify="center",
-                  bg=BG_COLOR,
-                  fg="white",
-                  insertbackground="white")
-    entry.pack()
-    entry.focus_set()
+    # Имя игрока 2 (пока скрыто)
+    name2_frame = Frame(menu_window, bg=BG)
 
-    def submit():
-        global user_nickname
-        name = entry.get().strip()
-        if name:
-            user_nickname = name
-            dialog.destroy()
-            start_game()
+    Label(name2_frame, text="Имя Игрока 2:", fg=TEXT, bg=BG, font=("Arial", 12)).pack()
+    e2 = Entry(name2_frame, font=("Arial", 12), justify=CENTER)
+    e2.insert(0, "Игрок 2")
+    e2.pack()
+
+    # Выбор режима
+    mode = StringVar(value="ai")
+
+    mode_frame = Frame(menu_window, bg=BG)
+    mode_frame.pack(pady=15)
+
+    Label(mode_frame, text="Режим игры:", fg=TEXT, bg=BG, font=("Arial", 14, "bold")).pack()
+
+    Radiobutton(mode_frame, text="🤖 Против ИИ", variable=mode,
+                value="ai", fg=TEXT, bg=BG, font=("Arial", 12),
+                selectcolor=BG, activebackground=BG,
+                command=lambda: toggle_mode()).pack(anchor='w')
+
+    Radiobutton(mode_frame, text="👥 Игрок против Игрока", variable=mode,
+                value="pvp", fg=TEXT, bg=BG, font=("Arial", 12),
+                selectcolor=BG, activebackground=BG,
+                command=lambda: toggle_mode()).pack(anchor='w')
+
+    # Выбор сложности (только для ИИ)
+    level_frame = Frame(menu_window, bg=BG)
+
+    Label(level_frame, text="Сложность ИИ:", fg=TEXT, bg=BG, font=("Arial", 14, "bold")).pack()
+    level = StringVar(value="hard")
+
+    Radiobutton(level_frame, text="😊 Лёгкий", variable=level,
+                value="easy", fg=TEXT, bg=BG, font=("Arial", 12),
+                selectcolor=BG, activebackground=BG).pack(anchor='w')
+    Radiobutton(level_frame, text="🤔 Средний", variable=level,
+                value="medium", fg=TEXT, bg=BG, font=("Arial", 12),
+                selectcolor=BG, activebackground=BG).pack(anchor='w')
+    Radiobutton(level_frame, text="😈 Сложный", variable=level,
+                value="hard", fg=TEXT, bg=BG, font=("Arial", 12),
+                selectcolor=BG, activebackground=BG).pack(anchor='w')
+
+    level_frame.pack(pady=10)
+
+    # Кто ходит первым (только для PvP)
+    first_player_frame = Frame(menu_window, bg=BG)
+    first_player = StringVar(value="1")
+
+    Label(first_player_frame, text="Кто ходит первым:", fg=TEXT, bg=BG, font=("Arial", 12, "bold")).pack()
+
+    Radiobutton(first_player_frame, text="Игрок 1", variable=first_player,
+                value="1", fg=TEXT, bg=BG, font=("Arial", 11),
+                selectcolor=BG, activebackground=BG).pack(anchor='w')
+    Radiobutton(first_player_frame, text="Игрок 2", variable=first_player,
+                value="2", fg=TEXT, bg=BG, font=("Arial", 11),
+                selectcolor=BG, activebackground=BG).pack(anchor='w')
+
+    def toggle_mode():
+        if mode.get() == "ai":
+            level_frame.pack(pady=10)
+            name2_frame.pack_forget()
+            first_player_frame.pack_forget()
         else:
-            entry_frame.config(bg="red")
+            level_frame.pack_forget()
+            name2_frame.pack(pady=5)
+            first_player_frame.pack(pady=10)
 
-    btn = Button(frame,
-                 text="НАЧАТЬ",
-                 command=submit,
-                 bg=BUTTON_COLOR,
-                 fg="white",
-                 relief="flat")
-    btn.pack(pady=10)
+    toggle_mode()  # Начальное состояние
 
-    dialog.bind("<Return>", lambda e: submit())
+    def start():
+        game_state["nick1"] = e1.get() or "Игрок 1"
+        game_state["mode"] = mode.get()
+        game_state["ai_level"] = level.get()
+        game_state["current_player"] = 1
+        game_state["switch_pending"] = False
+
+        if mode.get() == "ai":
+            game_state["nick2"] = "Компьютер"
+        else:
+            game_state["nick2"] = e2.get() or "Игрок 2"
+            game_state["current_player"] = int(first_player.get())
+
+        # Закрываем меню и создаём игровое окно
+        menu_window.destroy()
+        create_game_window()
+
+    Button(menu_window, text="🚀 НАЧАТЬ ИГРУ", command=start,
+           font=("Arial", 14, "bold"), bg="#4CAF50", fg="white",
+           padx=30, pady=10, cursor="hand2").pack(pady=20)
+
+    # Центрирование окна меню
+    menu_window.update_idletasks()
+    w = menu_window.winfo_width()
+    h = menu_window.winfo_height()
+    x = (menu_window.winfo_screenwidth() // 2) - (w // 2)
+    y = (menu_window.winfo_screenheight() // 2) - (h // 2)
+    menu_window.geometry(f"+{x}+{y}")
 
 
-#ИГРА
-def start_game():
-    global shots, hits, game_over
+def create_game_window():
+    """Создаёт игровое окно после закрытия меню"""
+    global canvas, root
+    if canvas:
+        canvas.destroy()
+    # Настраиваем главное окно
+    root.deiconify()  # Показываем главное окно
+    root.title("Морской бой")
+    root.geometry(f"{FIELD_WIDTH * 2 + 200}x{FIELD_WIDTH + 120}")
+    root.configure(bg=BG)
 
-    canvas.delete("all")
+    canvas = Canvas(root, width=FIELD_WIDTH * 2 + 200, height=FIELD_WIDTH + 120,
+                    bg=BG, highlightthickness=0)
+    canvas.pack()
 
-    # фон
-    canvas.create_rectangle(0, 0, size_canvas_x, size_canvas_y, fill=BG_COLOR, outline="")
-    canvas.create_rectangle(size_canvas_x, 0, size_canvas_x + menu_x, size_canvas_y, fill=PANEL_COLOR, outline="")
-
-    shots = [[0 for _ in range(s_x)] for _ in range(s_y)]
-    hits = 0
-    game_over = False
-
-    root.title(f"Морской Бой — {user_nickname}")
-
-    draw_table()
-    generate_enemy_ships()
-    setup_buttons()
-
-    canvas.create_text(size_canvas_x//2, 20,
-                       text="МОРСКОЙ БОЙ",
-                       font=("Segoe UI", 22, "bold"),
-                       fill=TEXT_COLOR)
-
-def draw_table():
-    for i in range(s_x + 1):
-        canvas.create_line(step_x * i, 0, step_x * i, size_canvas_y, fill=GRID_COLOR)
-
-    for i in range(s_y + 1):
-        canvas.create_line(0, step_y * i, size_canvas_x, step_y * i, fill=GRID_COLOR)
-
-def styled_button(text, command, y):
-    btn = Button(root,
-                 text=text,
-                 command=command,
-                 bg=BUTTON_COLOR,
-                 fg="white",
-                 activebackground=BUTTON_ACTIVE,
-                 font=("Segoe UI", 10, "bold"),
-                 relief="flat",
-                 cursor="hand2",
-                 width=20)
-    btn.place(x=size_canvas_x + 20, y=y)
-
-def setup_buttons():
-    styled_button("Показать корабли", button_show_enemy, 40)
-    styled_button("Новая игра", button_begin_again, 90)
-
-    canvas.create_text(size_canvas_x + menu_x // 2, 160,
-                       text=f"Игрок:\n{user_nickname}",
-                       font=("Segoe UI", 14, "bold"),
-                       fill=TEXT_COLOR)
-
-def button_show_enemy():
-    for i in range(s_x):
-        for j in range(s_y):
-            if enemy_ships[j][i] > 0:
-                canvas.create_rectangle(i*step_x+2, j*step_y+2,
-                                        i*step_x+step_x-2, j*step_y+step_y-2,
-                                        fill=SHIP_COLOR, outline="")
-
-def button_begin_again():
+    # Центрируем окно
+    root.update_idletasks()
+    w = root.winfo_width()
+    h = root.winfo_height()
+    x = (root.winfo_screenwidth() // 2) - (w // 2)
+    y = (root.winfo_screenheight() // 2) - (h // 2)
+    root.geometry(f"+{x}+{y}")
     start_game()
 
-def add_to_all(event):
-    global hits, game_over
 
-    if game_over:
-        return
-
-    x = event.x // step_x
-    y = event.y // step_y
-
-    if not (0 <= x < s_x and 0 <= y < s_y):
-        return
-
-    if shots[y][x]:
-        return
-
-    shots[y][x] = 1
-
-    if enemy_ships[y][x]:
-        hits += 1
-        color = HIT_COLOR
+def start_game():
+    canvas.delete("all")
+    for widget in root.winfo_children():
+        if isinstance(widget, Frame) and widget != canvas:
+            widget.destroy()
+    gl.reset_game()
+    gl.place_random(gl.p1,1)
+    gl.place_random(gl.p2,1)
+    canvas.unbind("<Button-1>")
+    draw()
+    if game_state["mode"] == "pvp":
+        show_curtain()
     else:
-        color = MISS_COLOR
+        if game_state["current_player"] == 1:
+            canvas.bind("<Button-1>",click)
+        else:
+            root.after(500,ai_turn)
 
-    canvas.create_oval(x*step_x+10, y*step_y+10,
-                       x*step_x+step_x-10, y*step_y+step_y-10,
-                       fill=color, outline="")
+def draw():
+    canvas.delete("all")
 
-    # счёт
-    canvas.delete("score")
-    canvas.create_text(size_canvas_x + menu_x // 2, 250,
-                       text=f"Попадания: {hits}",
-                       fill=TEXT_COLOR,
-                       font=("Segoe UI", 12),
-                       tag="score")
+    # Заголовок с информацией о ходе
+    current_nick = game_state[f"nick{game_state['current_player']}"]
+    mode_text = "🤖 ИИ" if game_state["mode"] == "ai" else "👥 PvP"
 
-    if hits == total_ship_cells:
-        game_over = True
-        canvas.create_text(size_canvas_x//2, size_canvas_y//2,
-                           text="ПОБЕДА!",
-                           font=("Segoe UI", 40, "bold"),
-                           fill="#FFD700")
+    canvas.create_text(FIELD_WIDTH + 80, 25,
+                       text=f"🎯 Ход: {current_nick} | {mode_text}",
+                       fill="white",
+                       font=("Arial", 14, "bold"))
 
-def generate_enemy_ships():
-    global enemy_ships, total_ship_cells
-    enemy_ships = [[random.choice([0,0,0,1]) for _ in range(s_x)] for _ in range(s_y)]
-    total_ship_cells = sum(enemy_ships[i][j] for i in range(s_y) for j in range(s_x))
+    if game_state["mode"] == "pvp":
+        if game_state["current_player"] == 1:
+            # Ходит Игрок 1
+            canvas.create_text(FIELD_WIDTH // 2, 45,
+                               text=f"Поле {game_state['nick1']} (Вы)",
+                               fill="white", font=("Arial", 12))
+            canvas.create_text(OFFSET + FIELD_WIDTH // 2, 45,
+                               text=f"Поле {game_state['nick2']} (Противник)",
+                               fill="white", font=("Arial", 12))
 
-#обработчик клика
-canvas.bind("<Button-1>", add_to_all)
+            # СЛЕВА: поле игрока 1 - его корабли И результаты выстрелов игрока 2 по нему
+            draw_board(0, 60, gl.p1, gl.s2, True)
+            # СПРАВА: поле игрока 2 - скрытые корабли И СВОИ выстрелы по врагу
+            draw_board(OFFSET, 60, gl.p2, gl.s1, False)
+        else:
+            # Ходит Игрок 2
+            canvas.create_text(FIELD_WIDTH // 2, 45,
+                               text=f"Поле {game_state['nick2']} (Вы)",
+                               fill="white", font=("Arial", 12))
+            canvas.create_text(OFFSET + FIELD_WIDTH // 2, 45,
+                               text=f"Поле {game_state['nick1']} (Противник)",
+                               fill="white", font=("Arial", 12))
 
-#ЗАПУСК
-root.after(100, show_nickname_dialog)
-root.mainloop()
+            # СЛЕВА: поле игрока 2 - его корабли И результаты выстрелов игрока 1 по нему
+            draw_board(0, 60, gl.p2, gl.s1, True)
+            # СПРАВА: поле игрока 1 - скрытые корабли И СВОИ выстрелы по врагу
+            draw_board(OFFSET, 60, gl.p1, gl.s2, False)
+    else:
+        # В ИИ режиме
+        canvas.create_text(FIELD_WIDTH // 2, 45, text="Ваше поле", fill="white", font=("Arial", 12))
+        canvas.create_text(OFFSET + FIELD_WIDTH // 2, 45, text="Поле противника", fill="white", font=("Arial", 12))
+
+        # Игрок 1 видит своё поле с выстрелами ИИ по нему
+        draw_board(0, 60, gl.p1, gl.s2, True)
+        # И поле врага со своими выстрелами
+        draw_board(OFFSET, 60, gl.p2, gl.s1, False)
+
+
+def draw_board(xo, yo, board, shots, show_ships):
+    canvas.create_rectangle(xo, yo, xo + FIELD_WIDTH, yo + FIELD_WIDTH,
+                            outline="white", width=2)
+
+    for i in range(SIZE + 1):
+        canvas.create_line(xo + i * CELL, yo,
+                           xo + i * CELL, yo + FIELD_WIDTH,
+                           fill="gray", width=1)
+        canvas.create_line(xo, yo + i * CELL,
+                           xo + FIELD_WIDTH, yo + i * CELL,
+                           fill="gray", width=1)
+
+    for y in range(SIZE):
+        for x in range(SIZE):
+            cx = xo + x * CELL + CELL // 2
+            cy = yo + y * CELL + CELL // 2
+
+            if show_ships and board[y][x] == 1:
+                canvas.create_rectangle(
+                    cx - 15, cy - 15,
+                    cx + 15, cy + 15,
+                    fill="#4CAF50",
+                    outline="#2E7D32"
+                )
+
+            if shots[y][x] == 1:
+                canvas.create_oval(cx - 5, cy - 5, cx + 5, cy + 5,
+                                   fill="#90CAF9", outline="")
+            elif shots[y][x] == 2:
+                canvas.create_line(cx - 12, cy - 12, cx + 12, cy + 12,
+                                   fill="red", width=3)
+                canvas.create_line(cx + 12, cy - 12, cx - 12, cy + 12,
+                                   fill="red", width=3)
+
+
+def click(event):
+    if game_state["game_over"]:
+        return
+
+    # Проверяем клик по правому полю (поле противника)
+    if not (OFFSET <= event.x < OFFSET + FIELD_WIDTH and 60 <= event.y < 60 + FIELD_WIDTH):
+        return
+
+    x = (event.x - OFFSET) // CELL
+    y = (event.y - 60) // CELL
+
+    current = game_state["current_player"]
+
+    if game_state["mode"] == "ai":
+        if current != 1:
+            return
+
+        result = gl.shoot(1, x, y)
+        if result == "repeat":
+            return
+
+        draw()
+
+        winner = gl.check_winner()
+        if winner:
+            finish(winner)
+            return
+
+        if result == "miss":
+            game_state["current_player"] = 2
+            draw()
+            root.after(500, ai_turn)
+
+    else:  # PvP режим
+        result = gl.shoot(current, x, y)
+        if result == "repeat":
+            return
+
+        draw()
+
+        winner = gl.check_winner()
+        if winner:
+            finish(winner)
+            return
+
+        if result == "miss":
+            # Меняем игрока
+            game_state["current_player"] = 3 - current  # 1->2, 2->1
+            draw()
+            # Показываем шторку
+            show_curtain()
+
+
+def show_curtain():
+    """Показывает шторку при передаче хода"""
+    canvas.unbind("<Button-1>")
+    # Создаём шторку на весь экран
+    curtain = Frame(root, bg=BG)
+    curtain.place(x=0, y=0, width=FIELD_WIDTH * 2 + 200, height=FIELD_WIDTH + 120)
+
+    # Заголовок
+    Label(curtain, text="ПЕРЕДАЧА ХОДА",
+          font=("Arial", 28, "bold"),
+          fg="#FFD700", bg=BG).pack(pady=30)
+
+    # Имя текущего игрока
+    current_player = game_state['current_player']
+    key = f'nick{current_player}'
+    player_nick = game_state[key]
+
+    Label(curtain,
+          text=f"Сейчас ходит:\n{player_nick}",
+          font=("Arial", 20),
+          fg="white", bg=BG).pack(pady=20)
+
+    # Инструкция
+    Label(curtain,
+          text="Передайте управление этому игроку\nи нажмите кнопку ГОТОВ",
+          font=("Arial", 12),
+          fg="gray", bg=BG).pack(pady=10)
+
+    def ready():
+        """Убираем шторку и продолжаем игру"""
+        curtain.destroy()
+        draw()
+        canvas.bind("<Button-1>", click)
+
+    # Кнопка готовности (становится активной через 2 секунды)
+    btn = Button(curtain, text="🎯 ГОТОВ!",
+                 command=ready,
+                 font=("Arial", 16, "bold"),
+                 bg="#4CAF50", fg="white",
+                 padx=30, pady=10,
+                 cursor="hand2")
+    btn.pack(pady=20)
+
+    # Задержка 2 секунды перед активацией кнопки (чтобы случайно не нажали)
+    btn.config(state="disabled")
+    root.after(2000, lambda: btn.config(state="normal"))
+
+
+def ai_turn():
+    x, y = ai.ai_move(gl.s2, game_state["ai_level"])
+    result = gl.shoot(2, x, y)
+
+    print(f"ИИ стреляет в ({x},{y}): {result}")
+    print(f"p2_hits={gl.p2_hits}, p1_ship_cells={gl.p1_ship_cells}")
+
+    draw()
+
+    winner = gl.check_winner()
+    print(f"Проверка победителя: {winner}")
+
+    if winner:
+        finish(winner)
+        return
+
+    if result == "miss":
+        game_state["current_player"] = 1
+        draw()
+    else:
+        root.after(500, ai_turn)
+
+
+def finish(winner):
+    game_state["game_over"] = True
+    canvas.unbind("<Button-1>")
+
+    winner_nick = game_state[f"nick{winner}"]
+
+    # Создаём красивое окно победы
+    win = Toplevel(root)
+    win.title("Игра окончена!")
+    win.geometry("400x250")
+    win.configure(bg=BG)
+
+    win.update_idletasks()
+    w = win.winfo_width()
+    h = win.winfo_height()
+    x = (win.winfo_screenwidth() // 2) - (w // 2)
+    y = (win.winfo_screenheight() // 2) - (h // 2)
+    win.geometry(f"+{x}+{y}")
+
+    Label(win, text="🎉 ПОБЕДА! 🎉",
+          font=("Arial", 24, "bold"),
+          fg="#FFD700", bg=BG).pack(pady=20)
+
+    Label(win, text=f"Победитель: {winner_nick}",
+          font=("Arial", 16),
+          fg=TEXT, bg=BG).pack(pady=10)
+    def new_game():
+        win.destroy()
+        game_state["game_over"] = False
+        game_state["current_player"] = 1
+        game_state["switch_pending"] = False
+        canvas.delete("all")
+        root.withdraw()
+        show_start()
+    Button(win, text="🔄 Новая игра", command=new_game,font=("Arial", 14),bg="#4CAF50", fg="white",padx=20, pady=10).pack(pady=20)
